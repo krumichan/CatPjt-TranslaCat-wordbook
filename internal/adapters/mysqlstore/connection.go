@@ -25,6 +25,11 @@ func Open(dsn string) (*sql.DB, error) {
 	cfg.WriteTimeout = 5 * time.Second
 	cfg.ReadTimeout = 5 * time.Second
 
+	// OCI の専用証明書が指定された場合は接続前に信頼設定を確認する。
+	if err := configureOCITLS(cfg); err != nil {
+		return nil, err
+	}
+
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
 		return nil, err

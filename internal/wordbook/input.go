@@ -96,7 +96,7 @@ func ParseDraft(fields map[string]*string, creating bool) (Draft, string, error)
 		}
 		kind = *fields["sourceKind"]
 		switch kind {
-		case "CAMERA_CAPTURE", "SCREENSHOT_PICKER", "SCREENSHOT_SHARE":
+		case "CAMERA_CAPTURE", "SCREENSHOT_PICKER", "SCREENSHOT_SHARE", "NOVEL":
 		default:
 			return Draft{}, "", invalid
 		}
@@ -140,7 +140,7 @@ func ParseList(query url.Values) (*LanguagePair, int, *string, error) {
 	return pair, limit, first("cursor"), nil
 }
 
-// languageDirection は既存の三つの学習方向を検証する。
+// languageDirection は小説の英訳を含む学習方向を検証する。
 func languageDirection(source, target *string, optional bool) (*LanguagePair, error) {
 	// 全件検索で両方が省略された場合だけ、方向指定なしとして成功させる。
 	if source == nil && target == nil && optional {
@@ -153,7 +153,7 @@ func languageDirection(source, target *string, optional bool) (*LanguagePair, er
 	// 両方が入力された後、既存 API が扱う向きだけ許可する。
 	pair := &LanguagePair{*source, *target}
 	switch *source + ">" + *target {
-	case "ja>ko", "ko>ja", "en>ko":
+	case "ja>ko", "ja>en", "ko>ja", "en>ko":
 		return pair, nil
 	default:
 		return nil, invalid

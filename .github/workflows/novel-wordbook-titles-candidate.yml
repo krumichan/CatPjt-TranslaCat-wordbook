@@ -1,0 +1,33 @@
+name: Verify novel expression and wordbook origins
+on:
+  push:
+    branches: [ci/novel-wordbook-titles-20261223]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 12
+          persist-credentials: false
+          lfs: false
+      - name: Verify the exact candidate and base
+        run: |
+          git merge-base --is-ancestor bdf7f94fc750b36a23989b7598c0fad50ea8a18c HEAD
+          test "$(git diff --name-only bdf7f94fc750b36a23989b7598c0fad50ea8a18c HEAD)" = ".github/workflows/novel-wordbook-titles-candidate.yml"
+          git checkout --detach bdf7f94fc750b36a23989b7598c0fad50ea8a18c
+          test "$(git rev-parse HEAD^{tree})" = "b2a9306bc1909e139b2307f4728fe4cc90bb801b"
+          git merge-base --is-ancestor 3694dfeb174889cf3d0b22df4b32e29f4f5ed0a5 HEAD
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run unit and OCI TLS regression tests
+        run: |
+          test -z "$(gofmt -l internal/wordbook/input.go internal/wordbook/novel_test.go)"
+          go test -count=1 -mod=readonly -v ./...
+          go vet -mod=readonly ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -mod=readonly -o "$RUNNER_TEMP/wordbook" ./cmd/wordbook
+          sha256sum "$RUNNER_TEMP/wordbook"

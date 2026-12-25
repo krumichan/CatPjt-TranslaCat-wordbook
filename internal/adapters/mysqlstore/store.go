@@ -23,6 +23,33 @@ type accountRows struct {
 	owner int64
 }
 
+// ReadAccount は脱退状態と項目を同じ確定済みスナップショットから読む。
+// 脱退確定後に開始した参照は拒否する。先に開始した参照は確定前の内容を返し得る。
+func (s Store) ReadAccount(ctx context.Context, owner int64, action func(wordbook.AccountReader) error) error {
+	// 通常の SELECT だけを使い、同じ所有者の書き込みが保持する排他ロックを待たない。
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// 移行済みの項目には所有者行がない場合がある。未登録だけを許容し、参照中に行を作らない。
+	var withdrawn bool
+	err = tx.QueryRowContext(ctx, "SELECT withdrawn FROM wordbook_owner_state WHERE owner_id=?", owner).Scan(&withdrawn)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if withdrawn {
+		return wordbook.Failure{Code: "AUTH_REQUIRED"}
+	}
+
+	// 認可時点と異なる世代の項目を混ぜず、終了時の通信エラーも呼び出し元へ返す。
+	if err := action(accountRows{ctx, tx, owner}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // InAccount はMySQLのロックとトランザクションをサービスの所有者境界に接続する。
 func (s Store) InAccount(ctx context.Context, owner int64, action func(wordbook.AccountData) error) error {
 	return s.accountTx(ctx, owner, false, func(tx *sql.Tx) error {
@@ -30,7 +57,7 @@ func (s Store) InAccount(ctx context.Context, owner int64, action func(wordbook.
 	})
 }
 
-// accountTx は同じ所有者の通常操作と脱退処理を、単語帳が所有する MySQL 行で直列化する。
+// accountTx は同じ所有者の更新操作と脱退処理を、単語帳が所有する MySQL 行で直列化する。
 // cleanup 以外は脱退済みなら action を実行しない。action の成功後にコミットを行い、
 // 開始・操作・コミットの失敗は呼び出し元へ伝える。
 func (s Store) accountTx(ctx context.Context, owner int64, cleanup bool, action func(*sql.Tx) error) error {
@@ -79,7 +106,7 @@ func scanEntry(row scanner) (wordbook.Entry, error) {
 	return e, err
 }
 
-// Get は所有者の行をロックした既存トランザクションから、指定 ID の項目を返す。
+// Get は所有者を確認済みのトランザクションから、指定 ID の項目を返す。
 // 該当する行がなければ missing、その他の SQL エラーは呼び出し側へ返す。
 func (q accountRows) Get(id string) (wordbook.Entry, error) {
 	result, err := scanEntry(q.tx.QueryRowContext(q.ctx, selectEntry+"AND id=?", q.owner, id))

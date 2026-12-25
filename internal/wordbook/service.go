@@ -77,7 +77,7 @@ func (s Service) Create(ctx context.Context, owner int64, key string, d Draft, k
 // cursor の省略は先頭ページを表し、件数が残っている場合にだけ次のカーソルを返す。
 func (s Service) List(ctx context.Context, owner int64, pair *LanguagePair, cursor *string, limit int) (Page, error) {
 	var result Page
-	err := s.store.InAccount(ctx, owner, func(tx AccountData) error {
+	err := s.store.ReadAccount(ctx, owner, func(tx AccountReader) error {
 		// カーソルの署名と範囲を検証し、他の一覧の位置を SQL へ渡さないようにする。
 		position, err := s.cursor.decode(owner, pair, cursor)
 		if err != nil {
@@ -103,10 +103,10 @@ func (s Service) List(ctx context.Context, owner int64, pair *LanguagePair, curs
 	return result, err
 }
 
-// Get は脱退受付と直列化し、所有者本人の項目だけを取得する。
+// Get は脱退状態を確認した時点の所有者本人の項目だけを取得する。
 func (s Service) Get(ctx context.Context, owner int64, id string) (Entry, error) {
 	var result Entry
-	err := s.store.InAccount(ctx, owner, func(tx AccountData) error {
+	err := s.store.ReadAccount(ctx, owner, func(tx AccountReader) error {
 		var err error
 		result, err = tx.Get(id)
 		return err
